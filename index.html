@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>חבילות ידע</title>
+<meta name="robots" content="noindex,nofollow">
+<meta name="theme-color" content="#0f2a44">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-180.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="חבילות ידע">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<!-- shared SVG markers (arrows) -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <marker id="arw" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#4a90d9"/></marker>
+    <marker id="arwk" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#7a8696"/></marker>
+  </defs>
+</svg>
+<div class="offline">אין חיבור לאינטרנט · מוצג מהזיכרון של המכשיר</div>
+<header id="hdr"></header>
+<main id="main"></main>
+<footer id="ftr"></footer>
+<section id="printAll"></section>
+<div class="toast" id="toast"></div>
+<noscript><p style="padding:20px">האתר דורש JavaScript.</p></noscript>
+<script src="diagrams.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
