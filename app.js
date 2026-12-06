@@ -2,7 +2,7 @@
    מנוע חבילות הידע. משותף לכל החבילות; אין צורך לערוך כשמוסיפים חבילה.
    ניתוב:  #/                 ← רשימת החבילות
            #/<id>             ← דף החבילה
-           #/<id>/cards/3     ← כרטיסייה 3
+           #/<id>/cards/3     ← כרטיסייה 3 (או #/<id>/cards/<card-id>)
            #/<id>/drill | quiz | world
    ===================================================================== */
 let REG = [], SITE = {};
@@ -22,9 +22,86 @@ function loadST(id){ try{ return Object.assign(blank(), JSON.parse(localStorage.
 function save(){ if(!P) return; try{ localStorage.setItem("kh:"+P.id, JSON.stringify(ST)); }catch(e){} }
 function resetProgress(){ if(P && confirm("לאפס את ההתקדמות בחבילה הזו במכשיר הזה?")){ ST=blank(); ST.total=P.cards.length; save(); D=null; Q=null; route(); } }
 const cardById = id => P.cards.find(c=>c.id===id);
-const procs = () => P.cards.filter(c=>c.proc && c.calls && c.calls.length);
+/* נהלים לתרגול: כרטיסייה עם calls, או כרטיסייה עם drills:[{title,calls}] (כמה נהלים בכרטיסייה אחת) */
+const procs = () => P.cards.flatMap(c => c.drills
+  ? c.drills.map((d,k) => ({ id: c.id+"~"+k, title: d.title, section: c.section, group: c.group, calls: d.calls, card: c }))
+  : (c.proc && c.calls && c.calls.length ? [c] : []));
+const procById = id => procs().find(p => p.id===id);
+const cardProcs = c => procs().filter(p => p===c || p.card===c);
 
 /* ---------- helpers ---------- */
+/* ---------- דיווח על טעות: חלון קטן באתר → טופס Google (הגדרה ב-registry.js → KH_SITE.report) ----------
+   הטייס כותב רק "מה לא נכון". מיקום, חבילה, גרסה וקישור נשלחים לבד.
+   בלי אינטרנט: הדיווח נשמר במכשיר ונשלח אוטומטית כשהחיבור חוזר. */
+const strip = s => String(s).replace(/<[^>]*>/g,"");
+const QKEY = "kh:reportQueue", NKEY = "kh:reporterName";
+function reportCfg(){ const r = SITE.report; return r && r.formUrl && r.fields && r.fields.what ? r : null; }
+function reportBtn(where){
+  if(!reportCfg()) return "";
+  return `<button type="button" class="report no-print" data-where="${esc(strip(where))}" onclick="openReport(this.dataset.where)">⚑ דווח על טעות</button>`;
+}
+function openReport(where){
+  closeReport();
+  let name=""; try{ name = localStorage.getItem(NKEY)||""; }catch(e){}
+  const m = document.createElement("div"); m.id = "reportModal"; m.className = "modal no-print";
+  m.innerHTML = `<form class="card modal-box" id="reportForm">
+      <h2 style="margin-top:0">⚑ דיווח על טעות</h2>
+      <div class="muted small" style="margin-bottom:8px">${P?esc(P.title)+" · ":""}${esc(where)}</div>
+      <textarea id="rWhat" required rows="4" placeholder="מה לא נכון? (משפט אחד מספיק)"></textarea>
+      <input id="rName" type="text" placeholder="שם (לא חובה)" value="${esc(name)}">
+      <div class="pager" style="margin-bottom:0"><button type="button" class="btn ghost" onclick="closeReport()">ביטול</button><button class="btn acc" id="rSend">שלח</button></div>
+    </form>`;
+  m.addEventListener("click", e => { if(e.target===m) closeReport(); });
+  document.body.appendChild(m);
+  $("#reportForm").onsubmit = e => {
+    e.preventDefault();
+    const what = $("#rWhat").value.trim(); if(!what) return;
+    const nm = $("#rName").value.trim(); try{ localStorage.setItem(NKEY, nm); }catch(e){}
+    sendReport({ what, name:nm, where, pkg: P ? P.title : "דף הבית", ver: (P && P.meta && P.meta.version) || "", url: location.href });
+    closeReport();
+  };
+  setTimeout(()=>$("#rWhat")?.focus(), 50);
+}
+/* דגל דיווח קבוע בפינת כל מסך – יודע לבד איפה הטייס נמצא (כרטיסייה, קריאה בנדב"ר, שאלה בבוחן) */
+function whereNow(){
+  if(!P) return "דף הבית";
+  const tab = location.hash.split("/")[2] || "home";
+  if(tab==="cards"){ const c = P.cards[ci]; return `כרטיסייה ${ci+1}: ${c ? strip(c.title) : ""}`; }
+  if(tab==="drill") return D ? `נדב"ר: ${D.p.title} · קריאה ${Math.min(D.i+1, D.p.calls.length)}` : 'נדב"ר: רשימת הנהלים';
+  if(tab==="quiz") return Q ? (Q.i < Q.items.length ? `בוחן: שאלה ${Q.i+1} – ${strip(Q.items[Q.i].q)}` : "בוחן: סיכום") : "בוחן: פתיחה";
+  if(tab==="world") return "מהעולם";
+  return "דף החבילה";
+}
+function mountReportFab(){
+  if(!reportCfg() || $("#reportFab")) return;
+  const b = document.createElement("button"); b.id = "reportFab"; b.type = "button"; b.className = "report-fab no-print";
+  b.innerHTML = "⚑ <span>דווח</span>"; b.setAttribute("aria-label", "דווח על טעות"); b.onclick = () => openReport(whereNow());
+  document.body.appendChild(b);
+}
+function closeReport(){ const m=$("#reportModal"); if(m) m.remove(); }
+function formResponseUrl(){ return reportCfg().formUrl.split("?")[0].replace(/\/(viewform|formResponse).*$/,"") + "/formResponse"; }
+async function postReport(rep){
+  const f = reportCfg().fields, body = new URLSearchParams();
+  for(const k of ["what","name","where","pkg","ver","url"]) if(f[k] && rep[k]) body.append(f[k], rep[k]);
+  await fetch(formResponseUrl(), { method:"POST", mode:"no-cors", body });   // Google לא מחזיר תשובה קריאה; שגיאת רשת = לא נשלח
+}
+function loadQueue(){ try{ return JSON.parse(localStorage.getItem(QKEY)||"[]"); }catch(e){ return []; } }
+function saveQueue(q){ try{ localStorage.setItem(QKEY, JSON.stringify(q)); }catch(e){} }
+async function sendReport(rep){
+  if(navigator.onLine){ try{ await postReport(rep); toast("תודה! הדיווח נשלח ✓"); return; }catch(e){} }
+  const q = loadQueue(); q.push(rep); saveQueue(q);
+  toast("אין חיבור – הדיווח נשמר וישלח לבד כשהאינטרנט יחזור");
+}
+async function flushReports(){
+  if(!reportCfg() || !navigator.onLine) return;
+  const q = loadQueue(); if(!q.length) return;
+  const left = [];
+  for(const rep of q){ try{ await postReport(rep); }catch(e){ left.push(rep); } }
+  saveQueue(left);
+  if(left.length < q.length) toast(`נשלחו ${q.length-left.length} דיווחים שנשמרו ✓`);
+}
+window.addEventListener("online", flushReports);
+document.addEventListener("keydown", e => { if(e.key==="Escape") closeReport(); });
 function toast(msg){ const t=$("#toast"); t.textContent=msg; t.classList.add("on"); clearTimeout(t._h); t._h=setTimeout(()=>t.classList.remove("on"),2200); }
 async function share(id){
   const meta = REG.find(r=>r.id===id) || {};
@@ -98,14 +175,14 @@ function renderLock(err){
    ===================================================================== */
 async function route(){
   const parts = location.hash.replace(/^#\/?/,"").split("/").filter(Boolean);
-  const id = parts[0], tab = parts[1] || "home", n = parts[2] ? +parts[2] : null;
+  const id = parts[0], tab = parts[1] || "home", n = parts[2] || null;   // n = מספר כרטיסייה, או id שלה (#/heavy/cards/tkRun)
   if(!id){ P=null; renderHub(); return; }
   if(!REG.find(r=>r.id===id)){ renderMissing(); return; }
   if(!PK[id]){ try{ await loadPackage(id); }catch(e){} }
   if(!PK[id]){ renderMissing(true); return; }
   if(!P || P.id!==id){ P=PK[id]; ST=loadST(id); ST.total=P.cards.length; save(); D=null; Q=null; ci=0; }
   renderShell(tab);
-  if(tab==="cards"){ if(n) ci=Math.min(Math.max(n-1,0),P.cards.length-1); renderCards(); }
+  if(tab==="cards"){ if(n){ const k = /^\d+$/.test(n) ? +n-1 : P.cards.findIndex(c=>c.id===decodeURIComponent(n)); if(k>=0) ci=Math.min(k,P.cards.length-1); } renderCards(); if(n) scrollTo(0,0); }
   else if(tab==="drill"){ D ? renderDrill() : renderDrillList(); }
   else if(tab==="quiz"){ Q ? renderQuiz() : renderQuizHome(); }
   else if(tab==="world"){ renderWorld(); }
@@ -125,13 +202,13 @@ function renderHub(){
     const s = loadST(r.id), seen = Object.keys(s.seen).length, tot = s.total||0;
     const pct = tot ? Math.round(seen/tot*100) : 0;
     return `<a class="pkg${r.featured?" featured":""}" href="#/${r.id}"><div class="card">
-      <div><b style="font-size:1.1rem">${r.title}</b>${r.featured?`<span class="badge">חבילת השבוע</span>`:""}</div>
+      <div><b style="font-size:1.1rem">${r.title}</b>${r.featured?`<span class="badge">חבילת השבוע</span>`:""}${r.draft?`<span class="badge" style="background:var(--warnbg);color:var(--warn)">טיוטה – לא באתר</span>`:""}${r.eval&&!r.draft?`<span class="badge" style="background:color-mix(in srgb,var(--c1) 14%,transparent);color:var(--c1)">אבלואציה</span>`:""}</div>
       <div class="muted small" style="margin-top:2px">${r.description||""}</div>
       ${tot?`<div class="progress" style="margin:10px 0 0"><i style="width:${pct}%"></i></div>`:""}
       <div class="pkg-meta"><span>${tot?`עברת על ${seen}/${tot} כרטיסיות${s.best!=null?` · בוחן: ${s.best}%`:""}`:"עוד לא נפתחה"}</span>
       <button class="btn ghost small" onclick="event.preventDefault();share('${r.id}')">שתף ↗</button></div>
     </div></a>`; }).join("")}</div>` : `<div class="empty">עדיין אין חבילות.</div>`;
-  $("#ftr").innerHTML = `<div>${SITE.footer||""}</div>${MODE==="enc"?`<div class="no-print" style="margin-top:8px"><button class="btn ghost small" onclick="lockSite()">🔒 נעילה (שכח את הסיסמה במכשיר)</button></div>`:""}`;
+  $("#ftr").innerHTML = `<div>${SITE.footer||""}</div><div style="margin-top:8px">${reportBtn("דף הבית")}</div>${MODE==="enc"?`<div class="no-print" style="margin-top:8px"><button class="btn ghost small" onclick="lockSite()">🔒 נעילה (שכח את הסיסמה במכשיר)</button></div>`:""}`;
 }
 function renderMissing(loadFailed){
   $("#hdr").className="hub";
@@ -162,7 +239,7 @@ function renderShell(tab){
     go(t==="cards" ? `#/${P.id}/cards/${ci+1}` : `#/${P.id}${t==="home"?"":"/"+t}`);
   });
   $("#main").innerHTML = `<section id="view"></section>`;
-  $("#ftr").innerHTML = `<div>${P.disclaimer||SITE.footer||""}</div>
+  $("#ftr").innerHTML = `<div>${P.disclaimer||SITE.footer||""}${P.meta&&P.meta.version?` · גרסה ${P.meta.version}`:""}</div>
     <div class="no-print" style="margin-top:8px"><button class="btn ghost small" onclick="resetProgress()">איפוס התקדמות</button> <button class="btn ghost small" onclick="printAll()">הדפסת כל הכרטיסיות</button>${MODE==="enc"?` <button class="btn ghost small" onclick="lockSite()">🔒 נעילה</button>`:""}</div>`;
 }
 function printAll(){ $("#printAll").innerHTML = P.cards.map(cardHTML).join(""); window.print(); }
@@ -172,6 +249,7 @@ function renderPkgHome(){
   const seen=Object.keys(ST.seen).length, total=P.cards.length, drilled=Object.keys(ST.drill).length, pn=procs().length;
   const has = t => tabsFor().some(x=>x[0]===t);
   $("#view").innerHTML=`<div class="card">${P.week?`<span class="chip">${P.week}</span>`:""}<h2>${P.title}</h2>
+    ${(REG.find(r=>r.id===P.id)||{}).eval?`<div class="warn" style="margin:8px 0">חבילה באבלואציה – כל טעות, ניסוח לא ברור או שאלה בעייתית: לחצו על הדגל ⚑ בפינת המסך, בכל מסך.</div>`:""}
     <p class="muted">כ-15 דקות: כרטיסיות${has("drill")?', תרגול נדב"ר':""}${has("quiz")?" ובוחן":""}. אחרי פתיחה ראשונה עובד גם בלי אינטרנט.</p>
     <div class="progress"><i style="width:${(seen/total*100).toFixed(0)}%"></i></div>
     <div class="small muted">כרטיסיות: ${seen}/${total}${pn?` · נהלים שתורגלו: ${drilled}/${pn}`:""}${ST.best!=null?` · בוחן: ${ST.best}%`:""}</div>
@@ -180,26 +258,50 @@ function renderPkgHome(){
       ${has("drill")?`<button onclick="D=null;go('#/${P.id}/drill')"><b>🎙 תרגול נדב"ר</b><span>מה הקריאה הבאה ומי אומר אותה</span></button>`:""}
       ${has("quiz")?`<button onclick="go('#/${P.id}/quiz')"><b>✅ בוחן</b><span>${P.quiz.length} שאלות עם משוב</span></button>`:""}
       ${has("world")?`<button onclick="go('#/${P.id}/world')"><b>🌍 מהעולם</b><span>${P.videos.length} סרטונים נבחרים</span></button>`:""}
-    </div></div>`;
+    </div>
+    <div style="margin-top:12px">${reportBtn("דף החבילה")}</div></div>`;
 }
 
 /* =====================================================================
    CARDS
    ===================================================================== */
+/* מי מדבר: ברירת מחדל מוביל/מובל; חבילה יכולה להגדיר speakers: {1:{short,name},2:{...}} */
+function spk(w){ return (P && P.speakers && P.speakers[w]) || { short:String(w), name: w==1?"המוביל (1)":"המובל (2)" }; }
 function callsHTML(calls){
-  return `<div class="calls">${calls.map(c=>`<div class="call w${c.w}"><div class="who w${c.w}">${c.w}</div><div class="bub">"${esc(c.t)}"${c.n?`<span class="note">(${esc(c.n)})</span>`:""}</div></div>`).join("")}</div>`;
+  return `<div class="calls">${calls.map(c=>`<div class="call w${c.w}"><div class="who w${c.w}">${spk(c.w).short}</div><div class="bub">"${esc(c.t)}"${c.n?`<span class="note">(${esc(c.n)})</span>`:""}</div></div>`).join("")}</div>`;
+}
+/* תקן: [[ערך]] בכל טקסט = הדגשת תקן (אותו צבע ופונט בכל החבילות). */
+const sx = s => String(s==null?"":s).replace(/\[\[(.+?)\]\]/g, (m,v) => `<span class="std">${typeof iso==="function"?iso(v):v}</span>`);
+/* בלוק תקן: std: [["שם","ערך"], ...] */
+function stdHTML(rows){ return `<div class="stdbox"><div class="stdlbl">📏 תקן</div>${rows.map(r=>r.length===1 ? `<div class="stdsub">${sx(r[0])}</div>` : `<div class="stdrow"><span>${sx(r[0])}</span><b>${sx(r[1])}</b></div>`).join("")}</div>`; }   // שורה עם תא אחד = כותרת משנה
+/* רצף שלבים מצויר: steps: [{d:"שם תרשים", t:"כיתוב"}, ...] */
+function stepsHTML(steps, dg){ return `<div class="steps">${steps.map((s,i)=>`<figure class="step"><div class="stepn">${i+1}</div>${dg[s.d]?dg[s.d]():""}<figcaption>${sx(s.t)}</figcaption></figure>`).join("")}</div>`; }
+function tableHTML(t){ return `<table class="cmp"><thead><tr>${t.head.map(x=>`<th>${sx(x)}</th>`).join("")}</tr></thead><tbody>${t.rows.map(r=>`<tr>${r.map((x,i)=>i?`<td>${sx(x)}</td>`:`<th>${sx(x)}</th>`).join("")}</tr>`).join("")}</tbody></table>`; }
+/* להרחבה (נפתח בלחיצה): more: [{t:"כותרת", note, img:"מפתח ב-P.assets", table:{head,rows}, href, hrefT}]
+   תמונות נשמרות בתוך package.js (P.assets, data URI) – כך הן מוצפנות יחד עם החבילה. */
+function moreHTML(m){
+  const img = m.img && P.assets && P.assets[m.img];
+  return `<details class="more"><summary>📎 להרחבה: ${esc(m.t)}</summary>${m.note?`<p class="small muted">${sx(m.note)}</p>`:""}` +
+    (img?`<div class="zoomwrap"><img src="${img}" alt="${esc(m.t)}" loading="lazy" onclick="this.classList.toggle('big')"></div><p class="small muted">לחיצה על התמונה – הגדלה / הקטנה</p>`:"") +
+    (m.table?tableHTML(m.table):"") +
+    (m.href?`<p><a href="${m.href}" target="_blank" rel="noopener">${esc(m.hrefT||"קישור חיצוני")} ↗</a></p>`:"") + `</details>`;
 }
 function cardHTML(c){
   const dg = P.diagrams || {};
-  let h=`<article class="card"><span class="chip">${c.section}${c.tag?" · "+c.tag:""}</span><h2>${c.title}</h2>${c.oneLine?`<div class="oneline">${c.oneLine}</div>`:""}`;
+  const back = c.backTo && P.cards.find(x=>x.id===c.backTo);   // backTo: id של כרטיסייה כללית – כפתור חזרה אליה
+  let h=`<article class="card"><span class="chip">${c.section}${c.tag?" · "+c.tag:""}</span>${back?`<a class="btn ghost small no-print" style="float:left" href="#/${P.id}/cards/${back.id}">→ ${esc(back.title.split(":")[0])}</a>`:""}<h2>${c.title}</h2>${c.oneLine?`<div class="oneline">${sx(c.oneLine)}</div>`:""}`;
+  if(c.std) h+=stdHTML(c.std);
   if(c.diagram && dg[c.diagram]) h+=`<figure>${dg[c.diagram]()}<figcaption>תרשים עקרוני, לא בקנה מידה</figcaption></figure>`;
+  if(c.steps) h+=stepsHTML(c.steps, dg);
   if(c.image) h+=`<figure><img src="packages/${P.id}/${c.image}" alt="" style="max-width:100%;border-radius:8px"></figure>`;
-  if(c.points) h+=`<h3>דגשים</h3><ul>${c.points.map(p=>`<li>${p}</li>`).join("")}</ul>`;
-  if(c.table) h+=`<table class="cmp"><thead><tr>${c.table.head.map(x=>`<th>${x}</th>`).join("")}</tr></thead><tbody>${c.table.rows.map(r=>`<tr>${r.map((x,i)=>i?`<td>${x}</td>`:`<th>${x}</th>`).join("")}</tr>`).join("")}</tbody></table>`;
-  if(c.cond) h+=`<h3>תנאי סף</h3><div class="cond">${c.cond.map(x=>`<span>${x}</span>`).join("")}</div>`;
-  if(c.calls) h+=`<h3>נדב"ר</h3>${callsHTML(c.calls)}`;
+  if(c.points) h+=`<h3>${c.pointsTitle||"דגשים"}</h3><ul>${c.points.map(p=>`<li>${sx(p)}</li>`).join("")}</ul>`;
+  if(c.table) h+=tableHTML(c.table);
+  if(c.cond) h+=`<h3>תנאי סף</h3><div class="cond">${c.cond.map(x=>`<span>${sx(x)}</span>`).join("")}</div>`;
+  if(c.calls && !c.hideCalls) h+=`<h3>נדב"ר</h3>${callsHTML(c.calls)}`;
   if(c.extra) h+=`<h3>${c.extraTitle||"הערה"}</h3><div class="oneline">${c.extra}</div>`;
   if(c.verify) h+=`<div class="warn">לאימות מול החוברת: ${c.verify}</div>`;
+  if(c.widget && P.widgets && P.widgets[c.widget]) h+=`<div class="widget" id="w-${c.widget}">${P.widgets[c.widget].html()}</div>`;   // כלי אינטראקטיבי בכרטיסייה (למשל מחשבון)
+  if(c.more) h+=c.more.map(moreHTML).join("");
   return h+`</article>`;
 }
 function setCard(i){ ci=i; history.replaceState(null,"",`#/${P.id}/cards/${ci+1}`); renderCards(); scrollTo(0,0); }
@@ -212,17 +314,18 @@ function renderCards(){
     <div class="pager"><button class="btn ghost" id="prev" ${ci===0?"disabled":""}>→ הקודם</button><span class="muted small">${ci+1} / ${N}</span><button class="btn" id="next">${ci===N-1?(P.quiz&&P.quiz.length?"לבוחן ←":"סיום ✓"):"הבא ←"}</button></div>
     <div class="progress"><i style="width:${((ci+1)/N*100).toFixed(0)}%"></i></div>
     <div id="cardBox">${cardHTML(c)}</div>
-    ${c.proc&&c.calls?`<div class="pager"><span></span><button class="btn acc" onclick="startDrill('${c.id}')">תרגל את הנדב"ר של הנוהל הזה</button></div>`:""}`;
+    <div class="pager"><span>${reportBtn(`כרטיסייה ${ci+1}: ${c.title}`)}</span><div style="display:flex;flex-direction:column;align-items:stretch;gap:6px">${cardProcs(c).map(p=>`<button class="btn acc" onclick="startDrill('${p.id}')">🎙 ${p===c?"תרגל את הנדב\"ר":"תרגול: "+p.title}</button>`).join("")}</div></div>`;
   $("#jump").onchange = e => setCard(+e.target.value);
+  if(c.widget && P.widgets && P.widgets[c.widget] && P.widgets[c.widget].mount) P.widgets[c.widget].mount($("#w-"+c.widget));
   $("#prev").onclick = () => { if(ci>0) setCard(ci-1); };
   $("#next").onclick = () => { if(ci<N-1) setCard(ci+1); else go(P.quiz&&P.quiz.length?`#/${P.id}/quiz`:`#/${P.id}`); };
   const box=$("#cardBox"); let sx=null,sy=null;   // swipe (RTL: swipe left = next)
-  box.addEventListener("touchstart",e=>{sx=e.touches[0].clientX;sy=e.touches[0].clientY;},{passive:true});
+  box.addEventListener("touchstart",e=>{ if(e.target.closest(".zoomwrap,.widget")){ sx=null; return; } sx=e.touches[0].clientX;sy=e.touches[0].clientY;},{passive:true});
   box.addEventListener("touchend",e=>{ if(sx===null)return; const dx=e.changedTouches[0].clientX-sx, dy=e.changedTouches[0].clientY-sy; sx=null;
     if(Math.abs(dx)>60 && Math.abs(dx)>Math.abs(dy)*1.5){ if(dx<0 && ci<N-1) setCard(ci+1); else if(dx>0 && ci>0) setCard(ci-1); } },{passive:true});
 }
 function openCard(id){ ci = Math.max(0,P.cards.findIndex(c=>c.id===id)); go(`#/${P.id}/cards/${ci+1}`); scrollTo(0,0); }
-document.addEventListener("keydown",e=>{ if(!P || !$("#cardBox")) return; if(e.key==="ArrowLeft") $("#next")?.click(); if(e.key==="ArrowRight") $("#prev")?.click(); });
+document.addEventListener("keydown",e=>{ if(!P || !$("#cardBox") || /INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return; if(e.key==="ArrowLeft") $("#next")?.click(); if(e.key==="ArrowRight") $("#prev")?.click(); });
 
 /* =====================================================================
    DRILL – radio call practice
@@ -230,7 +333,7 @@ document.addEventListener("keydown",e=>{ if(!P || !$("#cardBox")) return; if(e.k
 function renderDrillList(){
   $("#view").innerHTML = `
     <div class="card"><h2>תרגול נדב"ר</h2>
-    <p class="muted">משחזרים את הנוהל קריאה אחרי קריאה.</p>
+    <p class="muted">משחזרים את הנוהל קריאה אחרי קריאה.</p><div style="margin-bottom:8px">${reportBtn('נדב"ר: רשימת הנהלים')}</div>
     <label class="small"><input type="checkbox" id="oral" ${ST.oral?"checked":""}> מצב בעל-פה (קודם בקול, אחר כך האפשרויות)</label></div>
     <div class="list" style="margin-top:12px">${procs().map(p=>`<div class="card proc"><div><b>${p.title}</b><div class="muted small">${p.calls.length} קריאות · ${p.section}</div></div><div>${ST.drill[p.id]?`<span class="done">✓ ${ST.drill[p.id]}/${p.calls.length} </span>`:""}<button class="btn" onclick="startDrill('${p.id}')">התחל</button></div></div>`).join("")}</div>`;
   $("#oral").onchange = e => { ST.oral=e.target.checked; save(); };
@@ -245,7 +348,7 @@ function distractors(p, idx){
   return out;
 }
 function startDrill(id){
-  D={p:cardById(id), i:0, ok:0, revealed:false};
+  D={p:procById(id), i:0, ok:0, revealed:false};
   if(!location.hash.endsWith("/drill")) go(`#/${P.id}/drill`); else renderDrill();
   scrollTo(0,0);
 }
@@ -255,7 +358,7 @@ function renderDrill(){
     ST.drill[p.id]=Math.max(ST.drill[p.id]||0,D.ok); save();
     $("#view").innerHTML=`<div class="card"><span class="chip">תרגול נדב"ר</span><h2>${p.title}: סיום</h2>
       <div class="score">${D.ok}/${p.calls.length}</div>${callsHTML(p.calls)}
-      <div class="pager"><button class="btn ghost" onclick="D=null;renderDrillList()">→ לרשימה</button><button class="btn" onclick="startDrill('${p.id}')">שוב</button></div></div>`;
+      <div class="pager"><button class="btn ghost" onclick="D=null;renderDrillList()">→ לרשימה</button><button class="btn" onclick="startDrill('${p.id}')">שוב</button></div>${reportBtn(`נדב"ר: ${p.title} (סיכום)`)}</div>`;
     return;
   }
   const cur=p.calls[i], oral = ST.oral && !D.revealed;
@@ -263,10 +366,10 @@ function renderDrill(){
   $("#view").innerHTML = `<div class="card"><span class="chip">תרגול נדב"ר · ${p.section}</span><h2>${p.title}</h2>
     <div class="progress"><i style="width:${(i/p.calls.length*100).toFixed(0)}%"></i></div>
     ${i?callsHTML(p.calls.slice(0,i)):`<p class="muted small">אין קריאות קודמות. זו פתיחת הנוהל.</p>`}
-    <div class="call w${cur.w}" style="margin-top:10px"><div class="who w${cur.w}">${cur.w}</div><div class="bub"><b>מה ${cur.w==1?"המוביל (1)":"המובל (2)"} אומר עכשיו?</b></div></div>
+    <div class="call w${cur.w}" style="margin-top:10px"><div class="who w${cur.w}">${spk(cur.w).short}</div><div class="bub"><b>מה ${spk(cur.w).name} אומר עכשיו?</b></div></div>
     ${oral?`<div class="pager"><span class="muted small">אמור בקול...</span><button class="btn acc" id="reveal">הצג אפשרויות</button></div>`:
       `<div class="opts">${opts.map(o=>`<button class="opt" data-t="${esc(o)}">"${esc(o)}"</button>`).join("")}</div><div class="fb" id="fb"></div>`}
-    <div class="pager"><button class="btn ghost" onclick="D=null;renderDrillList()">→ לרשימה</button><button class="btn" id="dn" style="visibility:hidden">הבא ←</button></div></div>`;
+    <div class="pager"><button class="btn ghost" onclick="D=null;renderDrillList()">→ לרשימה</button><button class="btn" id="dn" style="visibility:hidden">הבא ←</button></div>${reportBtn(`נדב"ר: ${p.title}, קריאה ${i+1}: ${cur.t}`)}</div>`;
   if(oral){ $("#reveal").onclick=()=>{D.revealed=true;renderDrill();}; return; }
   document.querySelectorAll("#view .opt").forEach(b=>b.onclick=()=>{
     const right = b.dataset.t===cur.t;
@@ -286,7 +389,7 @@ function startQuiz(){ Q={items:shuffle(P.quiz).map(q=>({...q, order:shuffle(q.o.
 function renderQuizHome(){
   $("#view").innerHTML=`<div class="card"><h2>בוחן עצמי</h2><p class="muted">${P.quiz.length} שאלות, משוב מיידי.</p>
     ${ST.best!=null?`<p>הציון הטוב שלך עד עכשיו: <b>${ST.best}%</b></p>`:""}
-    <button class="btn acc" onclick="startQuiz()">התחל בוחן</button></div>`;
+    <button class="btn acc" onclick="startQuiz()">התחל בוחן</button><div style="margin-top:12px">${reportBtn("בוחן: פתיחה")}</div></div>`;
 }
 function renderQuiz(){
   if(Q.i>=Q.items.length){
@@ -294,7 +397,7 @@ function renderQuiz(){
     const revisit=[...new Set(Q.wrong.map(w=>w.c).filter(Boolean))];
     $("#view").innerHTML=`<div class="card"><h2>סיכום</h2><div class="score">${pct}%</div><p class="muted" style="text-align:center">${Q.ok} מתוך ${Q.items.length}</p>
       ${revisit.length?`<h3>כדאי לחזור על:</h3><div class="list">${revisit.map(id=>`<button class="opt" onclick="openCard('${id}')">${cardById(id).title} ←</button>`).join("")}</div>`:`<p style="text-align:center">מוכן לטיסה ✈</p>`}
-      <div class="pager"><span></span><button class="btn" onclick="startQuiz()">בוחן חוזר</button></div></div>`;
+      <div class="pager"><span>${reportBtn("בוחן: סיכום")}</span><button class="btn" onclick="startQuiz()">בוחן חוזר</button></div></div>`;
     return;
   }
   const q=Q.items[Q.i];
@@ -303,7 +406,7 @@ function renderQuiz(){
     <h2 style="font-size:1.15rem">${q.q}</h2>
     <div class="opts">${q.order.map(o=>`<button class="opt" data-k="${o.k}">${o.t}</button>`).join("")}</div>
     <div class="fb" id="qfb"></div>
-    <div class="pager"><button class="btn ghost" id="qcard" style="visibility:hidden">לכרטיסייה</button><button class="btn" id="qn" style="visibility:hidden">הבא ←</button></div></div>`;
+    <div class="pager"><button class="btn ghost" id="qcard" style="visibility:hidden">לכרטיסייה</button><button class="btn" id="qn" style="visibility:hidden">הבא ←</button></div>${reportBtn(`בוחן, שאלה ${Q.i+1}: ${q.q}`)}</div>`;
   document.querySelectorAll("#view .opt").forEach(b=>b.onclick=()=>{
     const right = +b.dataset.k===q.a;
     document.querySelectorAll("#view .opt").forEach(x=>{x.disabled=true; if(+x.dataset.k===q.a) x.classList.add("ok");});
@@ -321,7 +424,7 @@ function renderWorld(){
   $("#view").innerHTML=`<div class="banner">${P.videos.length} סרטונים שממחישים נקודות מהחבילה. אלה לא תורת הטייסת. צריך אינטרנט כדי לצפות.</div>
     <div class="list">${P.videos.map((v,i)=>`<div class="src"><span class="chip">${i+1}</span><h4 dir="ltr" style="margin-top:6px;text-align:right">${v.t}</h4><div class="meta">${v.by||""}</div>
       ${v.look?`<div class="cmpnote">${v.look}</div>`:""}
-      <div class="pager" style="margin-bottom:0;flex-wrap:wrap"><a class="btn acc" href="${v.u}" target="_blank" rel="noopener noreferrer">▶ צפייה ביוטיוב</a><span>${(v.links||[]).filter(cardById).map(id=>`<button class="btn ghost small" onclick="openCard('${id}')">${cardById(id).title}</button>`).join(" ")}</span></div></div>`).join("")}</div>`;
+      <div class="pager" style="margin-bottom:0;flex-wrap:wrap"><a class="btn acc" href="${v.u}" target="_blank" rel="noopener noreferrer">▶ צפייה ביוטיוב</a><span>${reportBtn(`סרטון ${i+1}: ${v.t}`)} ${(v.links||[]).filter(cardById).map(id=>`<button class="btn ghost small" onclick="openCard('${id}')">${cardById(id).title}</button>`).join(" ")}</span></div></div>`).join("")}</div>`;
 }
 
 /* =====================================================================
@@ -342,7 +445,7 @@ function precacheAll(){
 /* ---------- startup ---------- */
 let started = false;
 function start(){
-  if(!started){ started = true; window.addEventListener("hashchange", route); precacheAll(); }
+  if(!started){ started = true; window.addEventListener("hashchange", route); precacheAll(); flushReports(); mountReportFab(); }
   route();
 }
 async function boot(){
@@ -353,6 +456,7 @@ async function boot(){
     MODE = "enc"; REGBUF = await r.arrayBuffer();
     let saved = null; try{ saved = localStorage.getItem(PASS_KEY) || sessionStorage.getItem(PASS_KEY); }catch(e){}
     if(saved && await unlock(saved, !!localStorage.getItem(PASS_KEY))) return start();
+    if(saved){ try{ localStorage.removeItem(PASS_KEY); sessionStorage.removeItem(PASS_KEY); }catch(e){} return renderLock("הסיסמה התעדכנה – הקלד את הסיסמה החדשה שקיבלת."); }
     return renderLock();
   }
   try{ await loadScript("packages/registry.js"); }catch(e){}
