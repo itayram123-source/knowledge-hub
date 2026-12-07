@@ -50,7 +50,7 @@ figcaption{font-size:.8rem;color:var(--muted)}
 .call.w1 .bub{border:1px solid color-mix(in srgb,var(--c1) 40%,transparent)}
 .call.w2 .bub{border:1px solid color-mix(in srgb,var(--c2) 40%,transparent)}
 .warn{background:var(--warnbg);color:var(--warn);border-radius:8px;padding:6px 10px;font-size:.88rem;margin-top:8px}
-.warn::before{content:"⚠ "}
+.warn::before{content:"";display:inline-block;width:1em;height:1em;vertical-align:-.15em;margin-inline-end:5px;background:currentColor;-webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 3l10 18H2z'/%3E%3Cpath d='M12 10v5M12 18h.01'/%3E%3C/svg%3E") center/contain no-repeat;mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 3l10 18H2z'/%3E%3Cpath d='M12 10v5M12 18h.01'/%3E%3C/svg%3E") center/contain no-repeat}
 table.cmp{width:100%;border-collapse:collapse;font-size:.88rem;margin-top:6px}
 table.cmp th,table.cmp td{border:1px solid var(--line);padding:6px;text-align:right;vertical-align:top}
 table.cmp th{background:var(--chip)}
@@ -190,3 +190,52 @@ header.hub .sub{color:#f3b5b5;opacity:1}
 .tile.featured .ico{background:var(--brand);color:#fff}
 a{color:var(--accent)}
 @media (prefers-color-scheme: dark){a{color:#ff9b9b}}
+
+/* ---------- אייקונים (במקום אימוג'ים) ---------- */
+svg.i{width:1.15em;height:1.15em;vertical-align:-.22em;flex:none}
+.home-grid b svg.i{color:var(--accent);margin-inline-end:4px}
+.report-fab svg.i,.report svg.i{vertical-align:-.18em}
+.vdate{display:inline-flex;align-items:center;gap:3px;margin-inline-start:8px;white-space:nowrap}
+.vdate svg.i{width:1em;height:1em}
+/* ---------- סרגל עליון מצומצם (בתוך חבילה) ---------- */
+header:not(.hub){padding:6px 10px 0}
+header .bar{display:flex;align-items:center;gap:8px;min-height:34px}
+header .bar h1{flex:1;min-width:0;font-size:1.02rem;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+header .bar .back,header .bar .share{display:flex;align-items:center;justify-content:center;width:34px;height:34px;margin:0;padding:0;border-radius:50%;color:#fff;background:rgba(255,255,255,.12);flex:none}
+header .bar svg.i{width:18px;height:18px;vertical-align:0}
+header:not(.hub) nav.tabs{margin-top:2px}
+header:not(.hub) nav.tabs button{padding:6px 10px;font-size:.9rem}
+header.hub{padding:10px 14px 10px}
+header.hub .bar{margin-bottom:2px}
+main{padding-top:10px}
+/* ---------- כרטיסיות: ניווט קומפקטי + סרגלים נפתחים ---------- */
+.cnav{display:flex;gap:6px;align-items:center;margin-bottom:6px}
+.cnav .btn{padding:8px 12px;flex:none;min-width:42px}
+.cnav select.jump{flex:1;min-width:0;padding:8px 6px;font-size:.9rem}
+.progress.thin{height:3px;margin-bottom:8px}
+.cdrills{display:flex;flex-direction:column;gap:6px;margin-top:10px}
+#cardBox .card h2{margin-top:6px}
+#cardBox .oneline{margin:6px 0 8px}
+details.sec{border:1px solid var(--line);border-radius:10px;margin-top:6px;scroll-margin-top:90px}
+details.sec > summary{list-style:none;cursor:pointer;display:flex;align-items:center;gap:6px;padding:9px 12px;font-weight:700;font-size:.95rem;color:var(--ink)}
+details.sec > summary::-webkit-details-marker{display:none}
+details.sec > summary::after{content:"";margin-inline-start:auto;width:8px;height:8px;border-left:2px solid var(--muted);border-bottom:2px solid var(--muted);transform:rotate(-45deg);transition:transform .15s}
+details.sec[open] > summary::after{transform:rotate(135deg)}
+details.sec[open] > summary{border-bottom:1px solid var(--line)}
+details.sec:first-of-type > summary:has(svg.i){color:var(--std)}
+details.sec .secb{padding:6px 12px 10px}
+details.sec .secb > .stdbox{margin:4px 0}
+details.sec .secb > .stdbox > .stdlbl{display:none}
+details.sec .secb > .widget{margin-top:4px}
+#cardBox details.more{margin-top:6px;padding:7px 12px}
+@media print{details.sec > summary::after{display:none}}
+/* ---------- תרגול נדב"ר: סידור מלמעלה למטה ---------- */
+.drill .slot{margin:10px 0 2px;font-weight:700;color:var(--accent);font-size:.92rem;border:1.5px dashed var(--accent);border-radius:10px;padding:7px 10px}
+.pool{display:flex;flex-direction:column;gap:7px;margin-top:8px;scroll-margin-top:90px}
+.pool .opt{display:flex;gap:8px;align-items:flex-start;padding:8px 10px}
+.pool .opt .who{margin-top:0;height:24px;min-width:24px;font-size:.8rem}
+.pool .opt.bad{animation:shake .35s}
+.pool .opt.hint{border-color:var(--ok);background:color-mix(in srgb,var(--ok) 12%,var(--panel))}
+@keyframes shake{0%,100%{transform:none}25%{transform:translateX(-5px)}75%{transform:translateX(5px)}}
+details.sec .secb .stdrow{padding:3px 0}
+details.sec .secb .stdrow b{font-size:1rem}
