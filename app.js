@@ -253,7 +253,7 @@ function renderHub(){
       const tag = r.draft ? `<span class="tag draft">טיוטה</span>` : r.eval ? `<span class="tag">אבלואציה</span>` : r.featured ? `<span class="tag star">השבוע</span>` : "";
       return `<a class="tile${r.featured?" featured":""}" href="#/${r.id}" title="${esc(r.description||"")}">
         ${tag}<div class="ico">${hubIcon(r.icon || r.id)}</div><b>${r.title}</b>
-        <div class="meter"><i style="width:${pct}%"></i></div><small>${tot ? (s.best!=null ? `בוחן ${s.best}%` : `${seen}/${tot} כרטיסיות`) : "חדש"}</small></a>`; }).join("")}</div>`
+        <div class="meter"><i style="width:${pct}%"></i></div><small>${r.kind==="game" ? "משחק" : tot ? (s.best!=null ? `בוחן ${s.best}%` : `${seen}/${tot} כרטיסיות`) : "חדש"}</small></a>`; }).join("")}</div>`
       : `<div class="empty">עדיין אין כאן חבילות.</div>`}`;
   $("#main").querySelectorAll(".part").forEach(b => b.onclick = () => {
     const p = parts.find(x => x.id === b.dataset.part);
@@ -273,7 +273,7 @@ function renderMissing(loadFailed){
    PACKAGE SHELL
    ===================================================================== */
 function tabsFor(){
-  const t=[["home","בית"],["cards","כרטיסיות"]];
+  const t=[["home","בית"],["cards",P.cardsTab||"כרטיסיות"]];   // cardsTab: שם אחר לטאב (למשל בחבילת משחק)
   if(procs().length) t.push(["drill",'נדב"ר']);
   if(P.quiz && P.quiz.length) t.push(["quiz","בוחן"]);
   if(P.videos && P.videos.length) t.push(["world","מהעולם"]);
@@ -302,11 +302,12 @@ function renderPkgHome(){
   const has = t => tabsFor().some(x=>x[0]===t);
   $("#view").innerHTML=`<div class="card">${P.week?`<span class="chip">${P.week}</span>`:""}<h2>${P.title}</h2>${P.subtitle?`<div class="muted small">${P.subtitle}</div>`:""}
     ${(REG.find(r=>r.id===P.id)||{}).eval?`<div class="warn" style="margin:8px 0">חבילה באבלואציה – כל טעות, ניסוח לא ברור או שאלה בעייתית: לחצו על הדגל ${ic("flag")} בפינת המסך, בכל מסך.</div>`:""}
-    <p class="muted">כ-15 דקות: כרטיסיות${has("drill")?', תרגול נדב"ר':""}${has("quiz")?" ובוחן":""}. אחרי פתיחה ראשונה עובד גם בלי אינטרנט.</p>
+    ${P.home ? (P.homeNote?`<p class="muted">${P.homeNote}</p>`:"") : `<p class="muted">כ-15 דקות: כרטיסיות${has("drill")?', תרגול נדב"ר':""}${has("quiz")?" ובוחן":""}. אחרי פתיחה ראשונה עובד גם בלי אינטרנט.</p>
     <div class="progress"><i style="width:${(seen/total*100).toFixed(0)}%"></i></div>
-    <div class="small muted">כרטיסיות: ${seen}/${total}${pn?` · נהלים שתורגלו: ${drilled}/${pn}`:""}${ST.best!=null?` · בוחן: ${ST.best}%`:""}</div>
+    <div class="small muted">כרטיסיות: ${seen}/${total}${pn?` · נהלים שתורגלו: ${drilled}/${pn}`:""}${ST.best!=null?` · בוחן: ${ST.best}%`:""}</div>`}
     <div class="home-grid">
-      <button onclick="go('#/${P.id}/cards/${ci+1}')"><b>${ic("cards")} כרטיסיות</b><span>${total} כרטיסיות</span></button>
+      ${P.home ? P.home.map(b=>`<button onclick="openCard('${b.card}')"><b>${b.ico?ic(b.ico)+" ":""}${b.t}</b><span>${b.s||""}</span></button>`).join("")   /* home: [{t,s,card,ico}] – כפתורים משלה במקום "כרטיסיות" */
+        : `<button onclick="go('#/${P.id}/cards/${ci+1}')"><b>${ic("cards")} כרטיסיות</b><span>${total} כרטיסיות</span></button>`}
       ${has("drill")?`<button onclick="D=null;go('#/${P.id}/drill')"><b>${ic("order")} תרגול נדב"ר</b><span>מסדרים את הקריאות לפי הסדר</span></button>`:""}
       ${has("quiz")?`<button onclick="go('#/${P.id}/quiz')"><b>${ic("quiz")} בוחן</b><span>${P.quiz.length} שאלות עם משוב</span></button>`:""}
       ${has("world")?`<button onclick="go('#/${P.id}/world')"><b>${ic("globe")} מהעולם</b><span>${P.videos.length} סרטונים נבחרים</span></button>`:""}
