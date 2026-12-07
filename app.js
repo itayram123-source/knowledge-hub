@@ -193,21 +193,51 @@ async function route(){
 /* =====================================================================
    HUB
    ===================================================================== */
+/* ---------- דף הבית: 3 חלקים (טיסה · מורשת · ידיעת הארץ) ואריחי חבילות עם סמל ----------
+   SITE.parts = [{id, title, icon, open}]  ·  כל חבילה ב-registry: part (ברירת מחדל "flight"), icon (ברירת מחדל = id).
+   חלק סגור (open:false) מוצג באפור "בקרוב" ולא נפתח – חוץ מבתיקיית המקור (MODE plain), לצורך בדיקה. */
+const HUB_ICONS = {
+  formation: `<path d="M8 30l10-6M30 18l10-6"/><circle cx="20" cy="23" r="3.5"/><circle cx="42" cy="11" r="3.5"/><path d="M12 38l8-5 8 5M34 26l8-5 8 5" stroke-width="2.4"/>`,
+  sling:     `<path d="M10 12h28M24 12v6"/><path d="M14 18h20l-3 7H17z"/><path d="M24 25v8"/><path d="M22 33h4l-2 3z"/><path d="M17 37l7-1 7 1"/><rect x="15" y="38" width="18" height="8" rx="1.5"/>`,
+  sea:       `<circle cx="24" cy="20" r="11"/><circle cx="24" cy="20" r="5"/><path d="M16 12l4 4M32 12l-4 4M16 28l4-4M32 28l-4-4"/><path d="M6 38q4-3 8 0t8 0 8 0 8 0 8 0"/>`,
+  rig:       `<path d="M8 26h32"/><path d="M12 26v16M36 26v16M12 34h24M12 42l24-8M36 42l-24-8"/><path d="M18 26v-6h16v6"/><path d="M23 20v-5M29 20v-5M23 17.5h6"/><path d="M4 46q4-3 8 0t8 0 8 0 8 0 8 0"/>`,
+  hoza:      `<path d="M24 6l19 34H5z"/><path d="M24 18v11"/><circle cx="24" cy="34" r="1.6" fill="currentColor"/>`,
+  weather:   `<path d="M14 30a8 8 0 0 1 1-16 11 11 0 0 1 21 3 6.5 6.5 0 0 1-1 13z"/><path d="M24 30l-4 8h6l-3 7"/>`,
+  heavy:     `<path d="M3 42l14-22 8 11 6-8 14 19z"/><path d="M14 25l3-5 4 5"/><path d="M33 8h8v6h-8z"/><path d="M37 14v4"/>`,
+  heritage:  `<path d="M24 44c-8 0-12-6-12-12 0-8 8-12 8-20 4 4 6 7 6 11 2-2 3-4 3-6 4 4 7 9 7 15 0 6-4 12-12 12z"/>`,
+  fallen:    `<path d="M18 22h12v22H18z"/><path d="M24 22v-4"/><path d="M24 6c3 4 3 7 0 10-3-3-3-6 0-10z"/>`,
+  land:      `<path d="M24 44s13-13 13-23a13 13 0 0 0-26 0c0 10 13 23 13 23z"/><circle cx="24" cy="21" r="5"/>`,
+  flight:    `<path d="M6 16h36M24 16v5"/><path d="M14 21h20q6 0 6 6v3H16q-6 0-6-5z"/><path d="M40 26h6l2-4"/><path d="M16 36h22M20 30v6M34 30v6"/>`,
+  map:       `<path d="M6 12l12-5 12 5 12-5v29l-12 5-12-5-12 5z"/><path d="M18 7v29M30 12v29"/>`
+};
+const hubIcon = (k, size = 40) => `<svg viewBox="0 0 48 48" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${HUB_ICONS[k] || HUB_ICONS.flight}</svg>`;
+const PARTS = () => (SITE.parts && SITE.parts.length) ? SITE.parts : [{ id: "flight", title: "טיסה", icon: "flight", open: true }];
+let HUB_PART = null;
 function renderHub(){
   document.title = SITE.title || "חבילות ידע";
-  $("#hdr").className="hub";
+  $("#hdr").className = "hub";
   $("#hdr").innerHTML = `<h1>${SITE.title||"חבילות ידע"}</h1><div class="sub">${SITE.subtitle||""}</div>`;
-  const list = REG.slice().sort((a,b)=>(b.featured?1:0)-(a.featured?1:0));
-  $("#main").innerHTML = list.length ? `<div class="list">${list.map(r=>{
-    const s = loadST(r.id), seen = Object.keys(s.seen).length, tot = s.total||0;
-    const pct = tot ? Math.round(seen/tot*100) : 0;
-    return `<a class="pkg${r.featured?" featured":""}" href="#/${r.id}"><div class="card">
-      <div><b style="font-size:1.1rem">${r.title}</b>${r.featured?`<span class="badge">חבילת השבוע</span>`:""}${r.draft?`<span class="badge" style="background:var(--warnbg);color:var(--warn)">טיוטה – לא באתר</span>`:""}${r.eval&&!r.draft?`<span class="badge" style="background:color-mix(in srgb,var(--c1) 14%,transparent);color:var(--c1)">אבלואציה</span>`:""}</div>
-      <div class="muted small" style="margin-top:2px">${r.description||""}</div>
-      ${tot?`<div class="progress" style="margin:10px 0 0"><i style="width:${pct}%"></i></div>`:""}
-      <div class="pkg-meta"><span>${tot?`עברת על ${seen}/${tot} כרטיסיות${s.best!=null?` · בוחן: ${s.best}%`:""}`:"עוד לא נפתחה"}</span>
-      <button class="btn ghost small" onclick="event.preventDefault();share('${r.id}')">שתף ↗</button></div>
-    </div></a>`; }).join("")}</div>` : `<div class="empty">עדיין אין חבילות.</div>`;
+  const parts = PARTS(), canOpen = p => p.open || MODE === "plain";
+  if(!HUB_PART){ try{ HUB_PART = localStorage.getItem("kh:part"); }catch(e){} }
+  if(!parts.some(p => p.id === HUB_PART && canOpen(p))) HUB_PART = (parts.find(p => p.open) || parts[0]).id;
+  const part = parts.find(p => p.id === HUB_PART);
+  const list = REG.filter(r => (r.part || "flight") === part.id).sort((a,b)=>(b.featured?1:0)-(a.featured?1:0));
+  $("#main").innerHTML = `
+    <div class="parts">${parts.map(p => `<button class="part${p.id===part.id?" on":""}${p.open?"":" soon"}" data-part="${p.id}" type="button">
+        ${hubIcon(p.icon, 26)}<span>${p.title}</span>${p.open?"":`<em>בקרוב</em>`}</button>`).join("")}</div>
+    ${part.open ? "" : `<div class="warn" style="margin:10px 0">החלק הזה עוד בבנייה – מוצג כאן רק בתיקיית המקור.</div>`}
+    ${list.length ? `<div class="tiles">${list.map(r => {
+      const s = loadST(r.id), seen = Object.keys(s.seen).length, tot = s.total || 0, pct = tot ? Math.round(seen / tot * 100) : 0;
+      const tag = r.draft ? `<span class="tag draft">טיוטה</span>` : r.eval ? `<span class="tag">אבלואציה</span>` : r.featured ? `<span class="tag star">השבוע</span>` : "";
+      return `<a class="tile${r.featured?" featured":""}" href="#/${r.id}" title="${esc(r.description||"")}">
+        ${tag}<div class="ico">${hubIcon(r.icon || r.id)}</div><b>${r.title}</b>
+        <div class="meter"><i style="width:${pct}%"></i></div><small>${tot ? (s.best!=null ? `בוחן ${s.best}%` : `${seen}/${tot} כרטיסיות`) : "חדש"}</small></a>`; }).join("")}</div>`
+      : `<div class="empty">עדיין אין כאן חבילות.</div>`}`;
+  $("#main").querySelectorAll(".part").forEach(b => b.onclick = () => {
+    const p = parts.find(x => x.id === b.dataset.part);
+    if(!canOpen(p)){ toast(`"${p.title}" – בקרוב`); return; }
+    HUB_PART = p.id; try{ localStorage.setItem("kh:part", p.id); }catch(e){} renderHub();
+  });
   $("#ftr").innerHTML = `<div>${SITE.footer||""}</div><div style="margin-top:8px">${reportBtn("דף הבית")}</div>${MODE==="enc"?`<div class="no-print" style="margin-top:8px"><button class="btn ghost small" onclick="lockSite()">🔒 נעילה (שכח את הסיסמה במכשיר)</button></div>`:""}`;
 }
 function renderMissing(loadFailed){

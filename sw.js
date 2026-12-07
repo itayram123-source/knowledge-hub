@@ -2,7 +2,7 @@
    אסטרטגיה: קודם רשת (כדי לקבל תמיד את הגרסה העדכנית), ואם אין רשת – מהזיכרון.
    בהתקנה נשמרים מראש: מעטפת האתר וכל הקבצים המוצפנים שב-data/files.json (נוצר ע"י build.sh). */
 const CACHE = "kh-cache";
-const SHELL = ["./","index.html","app.js","diagrams.js","styles.css","manifest.webmanifest","icon.svg","icon-180.png","icon-512.png"];
+const SHELL = ["./","index.html","app.js","diagrams.js","styles.css","fonts/rubik-hebrew.woff2","fonts/rubik-latin.woff2","manifest.webmanifest","icon.svg","icon-180.png","icon-512.png"];
 
 self.addEventListener("install", e=>{
   self.skipWaiting();
