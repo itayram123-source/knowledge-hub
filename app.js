@@ -258,7 +258,7 @@ async function encName(id){
 async function pkgSrc(id){ return MODE==="enc" ? encName(id) : pkgUrl(id); }
 async function loadPackage(id){
   if(MODE==="plain") return loadScript(pkgUrl(id));
-  const r = await fetch(await encName(id)); if(!r.ok) throw new Error("missing");
+  const r = await fetch(await encName(id), {cache:"no-cache"}); if(!r.ok) throw new Error("missing");   // no-cache: בודקים מול השרת שאין גרסה חדשה (אחרת אחרי החלפת סיסמה הדפדפן מגיש עד 10 דק' קובץ ישן)
   runJS(await decryptBuf(await r.arrayBuffer(), PASS));
 }
 async function unlock(pass, remember){
