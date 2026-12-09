@@ -101,7 +101,8 @@ function mountReportFab(){
   document.body.appendChild(b);
 }
 function closeReport(){ const m=$("#reportModal"); if(m) m.remove(); }
-function formResponseUrl(){ return reportCfg().formUrl.split("?")[0].replace(/\/(viewform|formResponse).*$/,"") + "/formResponse"; }
+const formPost = cfg => cfg.formUrl.split("?")[0].replace(/\/(viewform|formResponse).*$/,"") + "/formResponse";
+function formResponseUrl(){ return formPost(reportCfg()); }
 async function postReport(rep){
   const f = reportCfg().fields, body = new URLSearchParams();
   for(const k of ["what","name","where","pkg","ver","url"]) if(f[k] && rep[k]) body.append(f[k], rep[k]);
@@ -125,6 +126,102 @@ async function flushReports(){
 window.addEventListener("online", flushReports);
 document.addEventListener("keydown", e => { if(e.key==="Escape") closeReport(); });
 function toast(msg){ const t=$("#toast"); t.textContent=msg; t.classList.add("on"); clearTimeout(t._h); t._h=setTimeout(()=>t.classList.remove("on"),2200); }
+
+/* ---------- נתוני למידה, אנונימיים (הגדרה ב-registry.js ← KH_SITE.stats; ראו תהליך/הקמת טופס נתונים.md) ----------
+   נשלחים רק מזהים ומספרים – אף פעם לא טקסט של תוכן. "מכשיר" = מספר אקראי, בלי שם.
+   כל עוד stats.formUrl ריק, או שהטייס כיבה את האיסוף במכשיר – לא נשלח כלום.
+   הכל נכנס קודם לתור במכשיר, ונשלח כשיש אינטרנט (בלי אינטרנט – נשמר ונשלח אחר כך). פירוט השדות: stats-core.js */
+const SQK = "kh:statsQueue", DEVK = "kh:dev", OFFK = "kh:noStats";
+const VISIT = Math.random().toString(36).slice(2,10);
+function statsCfg(){ const s = SITE.stats; return s && s.formUrl && s.fields && s.fields.data ? s : null; }
+function statsOn(){ if(!statsCfg()) return false; try{ return !localStorage.getItem(OFFK); }catch(e){ return false; } }
+function devId(){
+  try{ let d = localStorage.getItem(DEVK); if(!d){ d = (Math.random().toString(36).slice(2,8) + Math.random().toString(36).slice(2,8)); localStorage.setItem(DEVK, d); } return d; }
+  catch(e){ return "nostore"; }
+}
+const loadSQ = () => { try{ return JSON.parse(localStorage.getItem(SQK)||"[]"); }catch(e){ return []; } };
+const saveSQ = q => { try{ localStorage.setItem(SQK, JSON.stringify(q.slice(-400))); }catch(e){} };
+function statsBody(ev){
+  const f = statsCfg().fields, b = new URLSearchParams();
+  for(const k of ["type","pkg","ver","data","dev","visit"]) if(f[k] && ev[k]!=null) b.append(f[k], ev[k]);
+  return b;
+}
+function track(type, data, pkg){
+  if(!statsOn()) return;
+  const p = pkg || P;
+  const ev = { type, pkg: p ? p.id : "", ver: (p && p.meta && p.meta.version) || "", dev: devId(), visit: VISIT,
+               data: JSON.stringify(Object.assign({ at: Date.now() }, data || {})) };
+  const q = loadSQ(); q.push(ev); saveSQ(q);
+  flushStats();
+}
+KH.track = (type, data) => track(type, data);   // לשימוש widgets בתוך חבילה (למשל משחק הארץ)
+let flushing = false;
+async function flushStats(){
+  if(flushing || !statsCfg() || !navigator.onLine) return;
+  flushing = true;
+  try{
+    for(;;){
+      const q = loadSQ(); if(!q.length) break;
+      const ev = q.shift(); saveSQ(q);
+      try{ await fetch(formPost(statsCfg()), { method:"POST", mode:"no-cors", body: statsBody(ev), keepalive: true }); }
+      catch(e){ saveSQ([ev].concat(loadSQ())); break; }   // שגיאת רשת – חוזר לתור
+    }
+  } finally { flushing = false; }
+}
+function beaconStats(){   // ביציאה מהדף: מה שנשאר בתור נשלח ב-sendBeacon
+  if(!statsCfg() || !navigator.onLine || !navigator.sendBeacon) return;
+  const left = loadSQ().filter(ev => !navigator.sendBeacon(formPost(statsCfg()), statsBody(ev)));
+  saveSQ(left);
+}
+function toggleStats(){
+  try{ if(localStorage.getItem(OFFK)) localStorage.removeItem(OFFK); else { localStorage.setItem(OFFK, "1"); localStorage.removeItem(SQK); } }catch(e){}
+  toast(statsOn() ? "איסוף הנתונים הופעל במכשיר הזה" : "איסוף הנתונים כובה במכשיר הזה");
+  route();
+}
+function statsNote(){
+  if(!statsCfg()) return "";
+  return `<div class="small muted no-print" style="margin-top:8px">${statsOn()
+    ? `האתר שומר נתוני שימוש ותשובות בבוחן <b>בלי שם</b>, כדי לשפר את התוכן. <button class="linkbtn" onclick="toggleStats()">כיבוי במכשיר הזה</button>`
+    : `איסוף הנתונים כבוי במכשיר הזה. <button class="linkbtn" onclick="toggleStats()">הפעלה</button>`}</div>`;
+}
+
+/* זמן בכרטיסיות: CS = { pkg, c: {cardId: [שניות, [סרגלים שנפתחו], להרחבה]}, last, cur: {id, t0} }
+   נשלח כשיוצאים מהחבילה, כשהמסך נסגר/ננעל, או כשעוזבים את האתר. שורות מאותו ביקור מתאחדות בניתוח. */
+let CS = null;
+function csEntry(id){ return CS.c[id] || (CS.c[id] = [0, [], 0]); }
+function csPause(){
+  if(!CS || !CS.cur || !CS.cur.t0) return;
+  const e = csEntry(CS.cur.id); e[0] = Math.min(300, e[0] + Math.round((Date.now() - CS.cur.t0) / 1000)); CS.cur.t0 = 0;
+}
+function csCard(){
+  if(!statsOn() || !P) return;
+  if(CS && CS.pkg !== P) csEnd();
+  if(!CS) CS = { pkg: P, c: {}, last: 0, cur: null };
+  csPause();
+  const c = P.cards[ci]; csEntry(c.id);
+  CS.cur = { id: c.id, t0: document.hidden ? 0 : Date.now() }; CS.last = Math.max(CS.last, ci);
+}
+function csOpened(kind, j){   // kind: "sec" (אינדקס הסרגל) או "more"
+  if(!CS || !CS.cur) return;
+  const e = csEntry(CS.cur.id);
+  if(kind === "more") e[2] = 1; else if(!e[1].includes(j)) e[1].push(j);
+}
+function csEnd(){
+  if(!CS) return;
+  csPause();
+  if(Object.keys(CS.c).length) track("cards", { c: CS.c, last: CS.last }, CS.pkg);
+  CS = null;
+}
+function quizPartial(){   // בוחן שלא הסתיים: התשובות שכבר נענו נשלחות (done: 0). המשך הבוחן יישלח באותו מספר ניסיון.
+  if(Q && Q.log && Q.log.length && Q.i < Q.items.length){ track("quiz", { a: Q.log, n: Q.n, done: 0 }); Q.log = []; }
+}
+function statsLeave(){ csEnd(); quizPartial(); flushStats(); beaconStats(); }
+document.addEventListener("visibilitychange", () => {
+  if(document.hidden) statsLeave();
+  else if(P && (location.hash.split("/")[2] === "cards")) csCard();   // חזרה לאותה כרטיסייה – הזמן ממשיך
+});
+window.addEventListener("pagehide", statsLeave);
+window.addEventListener("online", flushStats);
 async function share(id){
   const meta = REG.find(r=>r.id===id) || {};
   const url = baseUrl() + "#/" + id, title = meta.title || SITE.title || "";
@@ -193,16 +290,65 @@ function renderLock(err){
 }
 
 /* =====================================================================
+   מסך מנהל: #/admin. הקוד שלו, כתובת הנתונים והמפתח נמצאים ב-data/admin.enc,
+   מוצפנים בסיסמת מנהל נפרדת (build.sh). בלי הסיסמה אין לא קוד, לא כתובת ולא מפתח.
+   בתיקיית המקור: admin/admin.js + admin/config.local.js (אם קיים; לא עולה לאתר).
+   ===================================================================== */
+const APASS_KEY = "kh:apass";
+let ADMBUF = null;
+async function openAdmin(){
+  document.title = "מסך מנהל";
+  $("#hdr").className = "hub";
+  $("#hdr").innerHTML = `<div class="bar"><a class="back" href="#/" aria-label="כל החבילות">${ic("back")}</a><h1>מסך מנהל</h1></div>`;
+  $("#ftr").innerHTML = "";
+  if(!self.KH_ADMIN){
+    if(MODE==="plain"){
+      try{ await loadScript("admin/config.local.js"); }catch(e){}
+      try{ await loadScript("admin/admin.js"); }catch(e){}
+    } else {
+      if(!ADMBUF){ try{ const r = await fetch("data/admin.enc", {cache:"no-cache"}); if(r.ok) ADMBUF = await r.arrayBuffer(); }catch(e){} }
+      if(!ADMBUF){ $("#main").innerHTML = `<div class="empty">מסך המנהל לא זמין (צריך אינטרנט, או שהוא לא נבנה באתר הזה).<br><br><a class="btn" href="#/">לכל החבילות</a></div>`; return; }
+      let saved = null; try{ saved = sessionStorage.getItem(APASS_KEY); }catch(e){}
+      if(!(saved && await adminUnlock(saved))) return renderAdminLock();
+    }
+  }
+  if(!self.KH_ADMIN){ $("#main").innerHTML = `<div class="empty">מסך המנהל לא נמצא.</div>`; return; }
+  self.KH_ADMIN.open({ $, esc, ic, loadPackage, REG, SITE, PK, toast });
+}
+async function adminUnlock(pw){
+  try{ runJS(await decryptBuf(ADMBUF, pw)); try{ sessionStorage.setItem(APASS_KEY, pw); }catch(e){} return !!self.KH_ADMIN; }
+  catch(e){ try{ sessionStorage.removeItem(APASS_KEY); }catch(e2){} return false; }
+}
+function renderAdminLock(){
+  $("#main").innerHTML = `<form class="card" id="admForm" style="max-width:420px;margin:20px auto">
+      <h2>${ic("lock")} מסך מנהל</h2><p class="muted">הקלד את סיסמת המנהל. היא שונה מסיסמת האתר.</p>
+      <input id="apw" type="password" autocomplete="off" required style="width:100%;font:inherit;padding:11px;border-radius:10px;border:1px solid var(--line);background:var(--panel);color:var(--ink)">
+      <div class="fb bad" id="apwErr"></div>
+      <button class="btn acc" id="apwBtn" style="width:100%;margin-top:6px">כניסה</button></form>`;
+  $("#admForm").onsubmit = async e => {
+    e.preventDefault(); const b=$("#apwBtn"); b.disabled=true; b.textContent="בודק...";
+    if(await adminUnlock($("#apw").value)) openAdmin();
+    else { b.disabled=false; b.textContent="כניסה"; $("#apwErr").textContent="סיסמה שגויה"; $("#apw").select(); }
+  };
+  setTimeout(()=>$("#apw")?.focus(), 50);
+}
+
+/* =====================================================================
    ROUTER
    ===================================================================== */
 async function route(){
   const parts = location.hash.replace(/^#\/?/,"").split("/").filter(Boolean);
   const id = parts[0], tab = parts[1] || "home", n = parts[2] || null;   // n = מספר כרטיסייה, או id שלה (#/heavy/cards/tkRun)
+  $("#main").className = "";
+  document.body.classList.toggle("in-admin", id==="admin");   // במסך המנהל אין כפתור ⚑
+  if(!id || id==="admin" || (P && P.id!==id)){ csEnd(); quizPartial(); }   // יציאה מחבילה – שולחים את זמן הכרטיסיות
+  else if(tab!=="cards") csPause();
   if(!id){ P=null; renderHub(); return; }
+  if(id==="admin"){ P=null; openAdmin(); return; }
   if(!REG.find(r=>r.id===id)){ renderMissing(); return; }
   if(!PK[id]){ try{ await loadPackage(id); }catch(e){} }
   if(!PK[id]){ renderMissing(true); return; }
-  if(!P || P.id!==id){ P=PK[id]; ST=loadST(id); ST.total=P.cards.length; save(); D=null; Q=null; ci=0; }
+  if(!P || P.id!==id){ P=PK[id]; ST=loadST(id); ST.total=P.cards.length; save(); D=null; Q=null; ci=0; track("open"); }
   renderShell(tab);
   if(tab==="cards"){ if(n){ const k = /^\d+$/.test(n) ? +n-1 : P.cards.findIndex(c=>c.id===decodeURIComponent(n)); if(k>=0) ci=Math.min(k,P.cards.length-1); } renderCards(); if(n) scrollTo(0,0); }
   else if(tab==="drill"){ D ? renderDrill() : renderDrillList(); }
@@ -260,7 +406,8 @@ function renderHub(){
     if(!canOpen(p)){ toast(`"${p.title}" – בקרוב`); return; }
     HUB_PART = p.id; try{ localStorage.setItem("kh:part", p.id); }catch(e){} renderHub();
   });
-  $("#ftr").innerHTML = `<div>${SITE.footer||""}</div><div style="margin-top:8px">${reportBtn("דף הבית")}</div>${MODE==="enc"?`<div class="no-print" style="margin-top:8px"><button class="btn ghost small" onclick="lockSite()">${ic("lock")} נעילה (שכח את הסיסמה במכשיר)</button></div>`:""}`;
+  $("#ftr").innerHTML = `<div>${SITE.footer||""}</div><div style="margin-top:8px">${reportBtn("דף הבית")}</div>${MODE==="enc"?`<div class="no-print" style="margin-top:8px"><button class="btn ghost small" onclick="lockSite()">${ic("lock")} נעילה (שכח את הסיסמה במכשיר)</button></div>`:""}${statsNote()}
+    <div class="no-print" style="margin-top:10px"><a class="adminlink" href="#/admin">מסך מנהל</a></div>`;
 }
 function renderMissing(loadFailed){
   $("#hdr").className="hub";
@@ -292,7 +439,7 @@ function renderShell(tab){
   });
   $("#main").innerHTML = `<section id="view"></section>`;
   $("#ftr").innerHTML = `<div>${P.disclaimer||SITE.footer||""}${P.meta&&P.meta.version?` · גרסה ${P.meta.version}`:""}</div>
-    <div class="no-print" style="margin-top:8px"><button class="btn ghost small" onclick="resetProgress()">איפוס התקדמות</button> <button class="btn ghost small" onclick="printAll()">הדפסת כל הכרטיסיות</button>${MODE==="enc"?` <button class="btn ghost small" onclick="lockSite()">${ic("lock")} נעילה</button>`:""}</div>`;
+    <div class="no-print" style="margin-top:8px"><button class="btn ghost small" onclick="resetProgress()">איפוס התקדמות</button> <button class="btn ghost small" onclick="printAll()">הדפסת כל הכרטיסיות</button>${MODE==="enc"?` <button class="btn ghost small" onclick="lockSite()">${ic("lock")} נעילה</button>`:""}</div>${statsNote()}`;
 }
 function printAll(){ $("#printAll").innerHTML = P.cards.map(cardHTML).join(""); $("#printAll").querySelectorAll("details").forEach(d=>d.open=true); window.print(); }
 
@@ -300,7 +447,9 @@ function printAll(){ $("#printAll").innerHTML = P.cards.map(cardHTML).join(""); 
 function renderPkgHome(){
   const seen=Object.keys(ST.seen).length, total=P.cards.length, drilled=Object.keys(ST.drill).length, pn=procs().length;
   const has = t => tabsFor().some(x=>x[0]===t);
+  const chg = (P.meta && P.meta.changes) || [];   // meta.changes: [{d:"08/12", t:"מה עודכן", by:"בעקבות מה"}] – החדש ראשון
   $("#view").innerHTML=`<div class="card">${P.week?`<span class="chip">${P.week}</span>`:""}<h2>${P.title}</h2>${P.subtitle?`<div class="muted small">${P.subtitle}</div>`:""}
+    ${chg.length?`<div class="changes"><b>עודכן בעקבותיכם</b>${chg.slice(0,2).map(x=>`<div>${esc(x.d||"")} · ${x.t}${x.by?` <span class="muted">(${x.by})</span>`:""}</div>`).join("")}</div>`:""}
     ${(REG.find(r=>r.id===P.id)||{}).eval?`<div class="warn" style="margin:8px 0">חבילה באבלואציה – כל טעות, ניסוח לא ברור או שאלה בעייתית: לחצו על הדגל ${ic("flag")} בפינת המסך, בכל מסך.</div>`:""}
     ${P.home ? (P.homeNote?`<p class="muted">${P.homeNote}</p>`:"") : `<p class="muted">כ-15 דקות: כרטיסיות${has("drill")?', תרגול נדב"ר':""}${has("quiz")?" ובוחן":""}. אחרי פתיחה ראשונה עובד גם בלי אינטרנט.</p>
     <div class="progress"><i style="width:${(seen/total*100).toFixed(0)}%"></i></div>
@@ -364,7 +513,7 @@ function cardHTML(c){
 function setCard(i){ ci=i; history.replaceState(null,"",`#/${P.id}/cards/${ci+1}`); renderCards(); scrollTo(0,0); }
 function renderCards(){
   const c = P.cards[ci], N = P.cards.length;
-  ST.seen[c.id]=1; save();
+  ST.seen[c.id]=1; save(); csCard();
   const secs = P.sections || [...new Set(P.cards.map(x=>x.section))];
   const last = ci===N-1, cps = cardProcs(c);
   $("#view").innerHTML = `
@@ -387,7 +536,10 @@ function renderCards(){
 /* סרגלים נפתחים: אחד פתוח בכל פעם; התקן (או החלק הראשון) פתוח מראש רק אם הכרטיסייה נכנסת במסך */
 function fitCard(){
   const box = $("#cardBox"), ds = [...box.querySelectorAll("article > details")];
+  const secs = ds.filter(d => d.classList.contains("sec"));
+  box.querySelectorAll("details.more").forEach(d => d.addEventListener("toggle", () => { if(d.open) csOpened("more"); }));
   ds.forEach(d => d.addEventListener("toggle", () => {
+    if(d.open && d.classList.contains("sec")) csOpened("sec", secs.indexOf(d));   // נתוני למידה: איזה סרגל נפתח
     if(d.dataset.auto){ delete d.dataset.auto; return; }   // הפתיחה האוטומטית – בלי גלילה
     if(!d.open) return;
     ds.forEach(o => { if(o!==d) o.open=false; });
@@ -416,7 +568,7 @@ function renderDrillList(){
 /* D = { p, i: כמה קריאות כבר סודרו, ok: קריאות שסודרו בניסיון הראשון, miss: טעויות בקריאה הנוכחית, pool: סדר הערבוב של מה שנשאר } */
 function startDrill(id){
   const p = procById(id);
-  D={p, i:0, ok:0, miss:0, pool:shuffle(p.calls.map((_,k)=>k)), revealed:!ST.oral};
+  D={p, i:0, ok:0, miss:0, pool:shuffle(p.calls.map((_,k)=>k)), revealed:!ST.oral, m:[], t0:Date.now()};
   if(!location.hash.endsWith("/drill")) go(`#/${P.id}/drill`); else renderDrill();
   scrollTo(0,0);
 }
@@ -425,6 +577,7 @@ function renderDrill(){
   const {p,i}=D, N=p.calls.length;
   if(i>=N){
     ST.drill[p.id]=Math.max(ST.drill[p.id]||0,D.ok); save();
+    if(!D.sent){ D.sent=1; track("drill", { p:p.id, n:N, ok:D.ok, m:D.m, s:Math.min(1800, Math.round((Date.now()-D.t0)/1000)) }); }
     $("#view").innerHTML=`<div class="card"><span class="chip">תרגול נדב"ר</span><h2>${p.title}: סיום</h2>
       <div class="score">${D.ok}/${N}</div><p class="muted small" style="text-align:center;margin-top:0">קריאות שסודרו נכון בניסיון הראשון</p>${callsHTML(p.calls)}
       <div class="pager"><button class="btn ghost" onclick="D=null;renderDrillList()">→ לרשימה</button><button class="btn" onclick="startDrill('${p.id}')">שוב</button></div></div>`;
@@ -446,7 +599,7 @@ function renderDrill(){
       D.pool.splice(D.pool.indexOf(k),1); D.i++; D.miss=0; renderDrill();
       const pool=$("#pool"); if(pool){ const r=pool.getBoundingClientRect(), top=$("#hdr").offsetHeight; if(r.top>innerHeight*0.6 || r.top<top) scrollBy({top:r.top-innerHeight*0.45}); }
     } else {
-      D.miss++; b.classList.remove("bad"); void b.offsetWidth; b.classList.add("bad");
+      D.miss++; if(D.miss===1) D.m.push([i, k]); b.classList.remove("bad"); void b.offsetWidth; b.classList.add("bad");
       const fb=$("#fb"); fb.className="fb bad";
       fb.innerHTML = D.miss>=2 ? `הקריאה הנכונה מסומנת. אומר אותה: ${spk(cur.w).name}` : `לא זו. רמז: ${spk(cur.w).name} מדבר עכשיו`;
       if(D.miss>=2) document.querySelectorAll("#pool .opt").forEach(x=>{ if(sameCall(p.calls[+x.dataset.k],cur)) x.classList.add("hint"); });
@@ -457,7 +610,12 @@ function renderDrill(){
 /* =====================================================================
    QUIZ
    ===================================================================== */
-function startQuiz(){ Q={items:shuffle(P.quiz).map(q=>({...q, order:shuffle(q.o.map((t,k)=>({t,k})))})), i:0, ok:0, wrong:[]}; renderQuiz(); }
+function startQuiz(){
+  quizPartial();
+  let n = 1; try{ n = +(localStorage.getItem("kh:qn:"+P.id)||0) + 1; localStorage.setItem("kh:qn:"+P.id, n); }catch(e){}   // מספר הניסיון במכשיר (לנתוני "שיפור בין ניסיונות")
+  Q={items:shuffle(P.quiz).map(q=>({...q, order:shuffle(q.o.map((t,k)=>({t,k})))})), i:0, ok:0, wrong:[], log:[], n, u:{}};
+  renderQuiz();
+}
 function renderQuizHome(){
   $("#view").innerHTML=`<div class="card"><h2>בוחן עצמי</h2><p class="muted">${P.quiz.length} שאלות, משוב מיידי.</p>
     ${ST.best!=null?`<p>הציון הטוב שלך עד עכשיו: <b>${ST.best}%</b></p>`:""}
@@ -466,6 +624,7 @@ function renderQuizHome(){
 function renderQuiz(){
   if(Q.i>=Q.items.length){
     const pct=Math.round(Q.ok/Q.items.length*100); ST.best=Math.max(ST.best||0,pct); save();
+    if(!Q.sent){ Q.sent=1; if(Q.log.length) track("quiz", { a:Q.log, n:Q.n, done:1 }); Q.log=[]; }
     const revisit=[...new Set(Q.wrong.map(w=>w.c).filter(Boolean))];
     $("#view").innerHTML=`<div class="card"><h2>סיכום</h2><div class="score">${pct}%</div><p class="muted" style="text-align:center">${Q.ok} מתוך ${Q.items.length}</p>
       ${revisit.length?`<h3>כדאי לחזור על:</h3><div class="list">${revisit.map(id=>`<button class="opt" onclick="openCard('${id}')">${cardById(id).title} ←</button>`).join("")}</div>`:`<p style="text-align:center">${ic("plane")} מוכן לטיסה</p>`}
@@ -478,11 +637,16 @@ function renderQuiz(){
     <h2 style="font-size:1.15rem">${q.q}</h2>
     <div class="opts">${q.order.map(o=>`<button class="opt" data-k="${o.k}">${o.t}</button>`).join("")}</div>
     <div class="fb" id="qfb"></div>
-    <div class="pager"><button class="btn ghost" id="qcard" style="visibility:hidden">לכרטיסייה</button><button class="btn" id="qn" style="visibility:hidden">הבא ←</button></div>${reportBtn(`בוחן, שאלה ${Q.i+1}: ${q.q}`)}</div>`;
+    <div class="pager"><button class="btn ghost" id="qcard" style="visibility:hidden">לכרטיסייה</button><button class="btn" id="qn" style="visibility:hidden">הבא ←</button></div>${statsOn()?`<button type="button" class="report" id="qu">לא הבנתי את השאלה</button> `:""}${reportBtn(`בוחן, שאלה ${Q.i+1}: ${q.q}`)}</div>`;
+  const id = KHCORE.qid(q), t0 = Date.now();
+  if($("#qu")) $("#qu").onclick = () => {   // "לא הבנתי": לחיצה אחת, בלי לכתוב. נשלח יחד עם התשובה.
+    Q.u[id]=1; const e = Q.log.find(x=>x[0]===id); if(e) e[3]=1;
+    $("#qu").disabled=true; $("#qu").textContent="✓ סומן. תודה"; };
   document.querySelectorAll("#view .opt").forEach(b=>b.onclick=()=>{
     const right = +b.dataset.k===q.a;
     document.querySelectorAll("#view .opt").forEach(x=>{x.disabled=true; if(+x.dataset.k===q.a) x.classList.add("ok");});
     if(right) Q.ok++; else { b.classList.add("bad"); Q.wrong.push(q); }
+    if(Q.log && !Q.log.some(x=>x[0]===id)) Q.log.push([id, +b.dataset.k, Math.min(600, Math.round((Date.now()-t0)/1000)), Q.u[id]?1:0]);
     const fb=$("#qfb"); fb.className="fb "+(right?"ok":"bad"); fb.innerHTML = right?ic("check")+" נכון":"לא נכון. התשובה הנכונה מסומנת בירוק.";
     $("#qn").style.visibility="visible"; $("#qn").onclick=()=>{Q.i++;renderQuiz();scrollTo(0,0);};
     if(q.c && cardById(q.c)){ $("#qcard").style.visibility="visible"; $("#qcard").textContent="לכרטיסייה: "+cardById(q.c).title; $("#qcard").onclick=()=>openCard(q.c); }
@@ -517,7 +681,7 @@ function precacheAll(){
 /* ---------- startup ---------- */
 let started = false;
 function start(){
-  if(!started){ started = true; window.addEventListener("hashchange", route); precacheAll(); flushReports(); mountReportFab(); }
+  if(!started){ started = true; window.addEventListener("hashchange", route); precacheAll(); flushReports(); flushStats(); mountReportFab(); }
   route();
 }
 async function boot(){
