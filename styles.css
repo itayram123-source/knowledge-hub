@@ -255,3 +255,6 @@ body.in-admin #reportFab{display:none}
 .part.on{background:color-mix(in srgb,var(--accent) 12%,var(--panel));border:2px solid var(--accent);color:var(--ink)}
 .part.soon svg{color:var(--muted)}
 .part.soon.on{background:color-mix(in srgb,var(--muted) 16%,var(--panel));border:2px dashed var(--muted);color:var(--ink)}
+
+/* 13/12: כוכבית = פריט בבדיקה מול מקור, עוד לא סופי */
+.tbc{color:var(--warn);font-weight:800}

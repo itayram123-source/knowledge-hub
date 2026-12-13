@@ -475,7 +475,7 @@ function callsHTML(calls){
 /* תקן: [[ערך]] בכל טקסט = הדגשת תקן (אותו צבע ופונט בכל החבילות). */
 const sx = s => String(s==null?"":s).replace(/\[\[(.+?)\]\]/g, (m,v) => `<span class="std">${typeof iso==="function"?iso(v):v}</span>`);
 /* בלוק תקן: std: [["שם","ערך"], ...] */
-function stdHTML(rows){ return `<div class="stdbox"><div class="stdlbl">${ic("ruler")} תקן</div>${rows.map(r=>r.length===1 ? `<div class="stdsub">${sx(r[0])}</div>` : `<div class="stdrow"><span>${sx(r[0])}</span><b>${sx(r[1])}</b></div>`).join("")}</div>`; }   // שורה עם תא אחד = כותרת משנה
+function stdHTML(rows, t){ return `<div class="stdbox"><div class="stdlbl">${ic("ruler")} ${t || "תקן"}</div>${rows.map(r=>r.length===1 ? `<div class="stdsub">${sx(r[0])}</div>` : `<div class="stdrow"><span>${sx(r[0])}</span><b>${sx(r[1])}</b></div>`).join("")}</div>`; }   // שורה עם תא אחד = כותרת משנה
 /* רצף שלבים מצויר: steps: [{d:"שם תרשים", t:"כיתוב"}, ...] */
 function stepsHTML(steps, dg){ return `<div class="steps">${steps.map((s,i)=>`<figure class="step"><div class="stepn">${i+1}</div>${dg[s.d]?dg[s.d]():""}<figcaption>${sx(s.t)}</figcaption></figure>`).join("")}</div>`; }
 function tableHTML(t){ return `<table class="cmp"><thead><tr>${t.head.map(x=>`<th>${sx(x)}</th>`).join("")}</tr></thead><tbody>${t.rows.map(r=>`<tr>${r.map((x,i)=>i?`<td>${sx(x)}</td>`:`<th>${sx(x)}</th>`).join("")}</tr>`).join("")}</tbody></table>`; }
@@ -496,12 +496,12 @@ function cardHTML(c){
   let h=`<article class="card"><span class="chip">${c.section}${c.tag?" · "+c.tag:""}</span>${back?`<a class="btn ghost small no-print" style="float:left" href="#/${P.id}/cards/${back.id}">→ ${esc(back.title.split(":")[0])}</a>`:""}<h2>${c.title}</h2>${c.oneLine?`<div class="oneline">${sx(c.oneLine)}</div>`:""}`;
   if(c.verify) h+=`<div class="warn">לאימות מול החוברת: ${c.verify}</div>`;
   const S = [];   // [כותרת הסרגל, תוכן]
-  if(c.std) S.push([`${ic("ruler")} תקן`, stdHTML(c.std)]);
+  if(c.std) S.push([`${ic("ruler")} ${c.stdTitle || "תקן"}`, stdHTML(c.std, c.stdTitle)]);
   if(c.diagram && dg[c.diagram]) S.push(["תרשים", `<figure>${dg[c.diagram]()}<figcaption>תרשים עקרוני, לא בקנה מידה</figcaption></figure>`]);
   if(c.steps) S.push(["שלבים", stepsHTML(c.steps, dg)]);
   if(c.image) S.push(["תמונה", `<figure><img src="packages/${P.id}/${c.image}" alt="" style="max-width:100%;border-radius:8px"></figure>`]);
   if(c.points) S.push([c.pointsTitle||"דגשים", `<ul>${c.points.map(p=>`<li>${sx(p)}</li>`).join("")}</ul>`]);
-  if(c.table) S.push(["טבלה", tableHTML(c.table)]);
+  if(c.table) S.push([c.tableTitle || "טבלה", tableHTML(c.table)]);
   if(c.cond) S.push(["תנאי סף", `<div class="cond">${c.cond.map(x=>`<span>${sx(x)}</span>`).join("")}</div>`]);
   if(c.calls && !c.hideCalls) S.push(['נדב"ר', callsHTML(c.calls)]);
   if(c.extra) S.push([c.extraTitle||"הערה", `<div class="oneline">${c.extra}</div>`]);
