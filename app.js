@@ -398,7 +398,7 @@ function renderHub(){
       const s = loadST(r.id), seen = Object.keys(s.seen).length, tot = s.total || 0, pct = tot ? Math.round(seen / tot * 100) : 0;
       const tag = r.draft ? `<span class="tag draft">טיוטה</span>` : r.eval ? `<span class="tag">אבלואציה</span>` : r.featured ? `<span class="tag star">השבוע</span>` : "";
       return `<a class="tile${r.featured?" featured":""}" href="#/${r.id}" title="${esc(r.description||"")}">
-        ${tag}<div class="ico">${hubIcon(r.icon || r.id)}</div><b>${r.title}</b>
+        ${tag}${(self.KH_VERSIONS||{})[r.id] ? `<span class="vtag">גרסה ${self.KH_VERSIONS[r.id]}</span>` : ""}<div class="ico">${hubIcon(r.icon || r.id)}</div><b>${r.title}</b>
         <div class="meter"><i style="width:${pct}%"></i></div><small>${r.kind==="game" ? "משחק" : tot ? (s.best!=null ? `בוחן ${s.best}%` : `${seen}/${tot} כרטיסיות`) : "חדש"}</small></a>`; }).join("")}</div>`
       : `<div class="empty">עדיין אין כאן חבילות.</div>`}`;
   $("#main").querySelectorAll(".part").forEach(b => b.onclick = () => {
