@@ -248,3 +248,10 @@ a.adminlink:hover{opacity:1;color:var(--accent)}
 .changes b{display:block;font-size:.8rem;color:var(--muted)}
 #qu{margin-inline-end:6px}
 body.in-admin #reportFab{display:none}
+
+/* 13/12: כפתורי החלקים בדף הבית – בהירים וקריאים (במקום בורדו מלא; בכהה הכיתוב נעלם) */
+.part{border:1.5px solid var(--line);background:var(--panel);color:var(--ink)}
+.part svg{color:var(--accent)}
+.part.on{background:color-mix(in srgb,var(--accent) 12%,var(--panel));border:2px solid var(--accent);color:var(--ink)}
+.part.soon svg{color:var(--muted)}
+.part.soon.on{background:color-mix(in srgb,var(--muted) 16%,var(--panel));border:2px dashed var(--muted);color:var(--ink)}
