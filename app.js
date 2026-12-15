@@ -70,7 +70,8 @@ function openReport(where){
       <h2 style="margin-top:0">${ic("flag")} דיווח על טעות</h2>
       <div class="muted small" style="margin-bottom:8px">${P?esc(P.title)+" · ":""}${esc(where)}</div>
       <textarea id="rWhat" required rows="4" placeholder="מה לא נכון? (משפט אחד מספיק)"></textarea>
-      <input id="rName" type="text" placeholder="שם (לא חובה)" value="${esc(name)}">
+      ${name ? `<div class="muted small" id="rWho" style="margin:6px 0">מדווח: <b>${esc(name)}</b></div>` : ""}
+      <input id="rName" ${name?'type="hidden"':'type="text"'} required placeholder="שם מלא (חובה – נשאל רק בפעם הראשונה)" value="${esc(name)}">
       <div class="pager" style="margin-bottom:0"><button type="button" class="btn ghost" onclick="closeReport()">ביטול</button><button class="btn acc" id="rSend">שלח</button></div>
     </form>`;
   m.addEventListener("click", e => { if(e.target===m) closeReport(); });
@@ -78,7 +79,8 @@ function openReport(where){
   $("#reportForm").onsubmit = e => {
     e.preventDefault();
     const what = $("#rWhat").value.trim(); if(!what) return;
-    const nm = $("#rName").value.trim(); try{ localStorage.setItem(NKEY, nm); }catch(e){}
+    const nm = $("#rName").value.trim(); if(!nm){ $("#rName").type="text"; $("#rName").focus(); return; }   // 14/12: דיווח שמי – השם נשמר במכשיר ונשאל רק פעם אחת
+    try{ localStorage.setItem(NKEY, nm); }catch(e){}
     sendReport({ what, name:nm, where, pkg: P ? P.title : "דף הבית", ver: (P && P.meta && P.meta.version) || "", url: location.href });
     closeReport();
   };
